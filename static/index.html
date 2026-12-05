@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Front gate · Smart-Cam</title>
+  <style>
+    * { -webkit-box-sizing: border-box; box-sizing: border-box; }
+    body { margin: 0; background: #111514; color: #eff5f0; font: 16px/1.5 Arial, sans-serif; }
+    a { color: #a6ebbe; }
+    .shell { max-width: 1320px; padding: 30px 24px; margin: auto; }
+    .header { border-bottom: 1px solid #343f39; margin-bottom: 24px; padding-bottom: 20px; }
+    .brand { color: #a6ebbe; font-size: 13px; font-weight: bold; letter-spacing: .12em; }
+    h1 { font-size: 38px; margin: 4px 0 0; line-height: 1.12; }
+    h2 { font-size: 18px; margin: 0; line-height: 1.4; }
+    .columns { font-size: 0; }
+    .camera, .alerts { display: inline-block; vertical-align: top; font-size: 16px; }
+    .camera { width: 65%; padding-right: 20px; }
+    .alerts { width: 35%; }
+    .panel { background: #191f1c; border: 1px solid #343f39; border-radius: 10px; overflow: hidden; }
+    .bar { padding: 14px 15px; border-bottom: 1px solid #343f39; }
+    .bar h2 { display: inline-block; vertical-align: middle; }
+    .bar button { float: right; }
+    .bar:after { content: ''; display: block; clear: both; }
+    button { font: 14px Arial, sans-serif; padding: 7px 10px; background: #232d27; color: #e5f3e9;
+             border: 1px solid #46594d; border-radius: 5px; cursor: pointer; }
+    button:focus, a:focus { outline: 2px solid #a6ebbe; outline-offset: 2px; }
+    .viewer { background: #0c100e; }
+    #camera { display: block; width: 100%; height: auto; color: #b4c2b8; }
+    .muted { color: #b4c2b8; font-size: 13px; }
+    .legend { margin: 0; padding: 10px 15px; }
+    .zone { display: inline-block; width: 13px; margin-right: 7px; border-top: 2px solid #94e248; vertical-align: middle; }
+    #alert-status { margin: 0; padding: 13px 15px; }
+    #alert-list { margin: 0; padding: 0; list-style: none; max-height: 65vh; overflow-y: auto; }
+    .event { padding: 14px 15px; border-bottom: 1px solid #343f39; }
+    .event:last-child { border-bottom: 0; }
+    .event p { margin: 7px 0; overflow-wrap: break-word; word-wrap: break-word; }
+    .event a { font-size: 13px; }
+    .type { font-size: 13px; font-weight: bold; margin-right: 8px; }
+    .severity { font-size: 12px; padding: 2px 6px; background: #263e31; color: #c1f4d1; border-radius: 4px; }
+    .medium { background: #4a391c; color: #ffe2a3; }
+    .high { background: #512a2b; color: #ffd9d8; }
+    .time { display: block; margin-top: 4px; }
+    @media (max-width: 850px) {
+      .shell { padding: 19px 12px; }
+      h1 { font-size: 32px; }
+      .camera, .alerts { display: block; width: 100%; padding: 0; margin-bottom: 18px; }
+      #alert-list { max-height: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="header">
+      <div class="brand">SMART-CAM</div>
+      <h1>Front gate</h1>
+    </div>
+    <div class="columns">
+      <div class="camera">
+        <div class="panel">
+          <div class="bar">
+            <h2>Camera</h2>
+            <button type="button" id="feed-mode">Use still frames</button>
+          </div>
+          <div class="viewer"><img id="camera" src="/frame.jpg" alt="Front gate camera"></div>
+          <p class="muted legend"><span class="zone"></span>Gate alert zone</p>
+        </div>
+      </div>
+      <div class="alerts">
+        <div class="panel">
+          <div class="bar"><h2>Recent alerts</h2></div>
+          <p class="muted" id="alert-status" role="status">Loading alerts…</p>
+          <ul id="alert-list" aria-label="Recent gate alerts"></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var camera = document.getElementById('camera');
+      var mode = document.getElementById('feed-mode');
+      var list = document.getElementById('alert-list');
+      var status = document.getElementById('alert-status');
+      var labels = {person: 'Person', package: 'Package', vehicle: 'Vehicle', pet: 'Pet', security_threat: 'Security threat'};
+      var still = false;
+      var stillTimer;
+      var lastResponse;
+
+      function refreshStill() {
+        camera.src = '/frame.jpg?t=' + new Date().getTime();
+      }
+
+      function setFeed(useStill) {
+        still = useStill;
+        window.clearInterval(stillTimer);
+        if (still) {
+          mode.textContent = 'Use live video';
+          refreshStill();
+          stillTimer = window.setInterval(refreshStill, 1500);
+        } else {
+          mode.textContent = 'Use still frames';
+          camera.src = '/video_feed';
+        }
+      }
+
+      mode.onclick = function () { setFeed(!still); };
+      camera.onerror = function () { if (!still) { setFeed(true); } };
+      setFeed(false);
+
+      function addText(parent, tag, className, text) {
+        var node = document.createElement(tag);
+        node.className = className;
+        node.appendChild(document.createTextNode(text));
+        parent.appendChild(node);
+        return node;
+      }
+
+      function displayTime(value) {
+        var date = new Date(value);
+        return isNaN(date.getTime()) ? value.slice(0, 19).replace('T', ' ') + ' UTC' : date.toLocaleString();
+      }
+
+      function render(items) {
+        var i, item, row;
+        var updates = document.createDocumentFragment();
+        for (i = 0; i < items.length; i += 1) {
+          item = items[i];
+          row = document.createElement('li');
+          row.className = 'event';
+          addText(row, 'span', 'type', labels[item.category] || 'Gate alert');
+          addText(row, 'span', 'severity ' + item.severity, item.severity + ' severity');
+          addText(row, 'span', 'muted time', displayTime(item.timestamp) + (item.source === 'local' ? ' · Local detection' : ' · Vision analysis'));
+          addText(row, 'p', '', item.summary);
+          if (item.snapshot_url && /^\/snapshots\/[0-9a-f]{32}\.jpg$/.test(item.snapshot_url)) {
+            addText(row, 'a', '', 'View snapshot').href = item.snapshot_url;
+          }
+          updates.appendChild(row);
+        }
+        while (list.firstChild) { list.removeChild(list.firstChild); }
+        list.appendChild(updates);
+      }
+
+      function pollAlerts() {
+        var xhr = new XMLHttpRequest();
+        function retry() {
+          status.style.display = 'block';
+          status.textContent = 'Could not refresh alerts. Retrying…';
+          window.setTimeout(pollAlerts, 3000);
+        }
+        var timer = window.setTimeout(function () {
+          xhr.onreadystatechange = null;
+          xhr.abort();
+          retry();
+        }, 5000);
+        xhr.open('GET', '/api/alerts', true);
+        xhr.onreadystatechange = function () {
+          var items;
+          if (xhr.readyState !== 4) { return; }
+          window.clearTimeout(timer);
+          if (xhr.status === 200) {
+            try {
+              items = JSON.parse(xhr.responseText);
+              if (xhr.responseText !== lastResponse) {
+                render(items);
+                lastResponse = xhr.responseText;
+              }
+              status.style.display = items.length ? 'none' : 'block';
+              status.textContent = 'No gate alerts yet.';
+            } catch (error) {
+              status.style.display = 'block';
+              status.textContent = 'Could not read alerts.';
+            }
+          } else {
+            retry();
+            return;
+          }
+          window.setTimeout(pollAlerts, 3000);
+        };
+        xhr.send(null);
+      }
+
+      pollAlerts();
+    }());
+  </script>
+</body>
+</html>

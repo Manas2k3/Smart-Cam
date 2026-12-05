@@ -1,0 +1,13 @@
+fastapi>=0.115,<1
+httpx>=0.28,<1
+lap>=0.5.12,<1
+numpy>=1.26,<3
+openai>=2,<3
+opencv-python>=4.11,<5
+pydantic>=2.10,<3
+python-dotenv>=1,<2
+requests>=2.32,<3
+torch>=2.7,<3
+torchvision>=0.22,<1
+ultralytics>=8.4.227,<8.5
+uvicorn>=0.34,<1
