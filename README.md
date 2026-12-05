@@ -1,15 +1,30 @@
 # Smart-Cam
 
-Smart-Cam monitors the front gate of a single Imou Cruiser SE+. It reads the RTSP sub-stream over TCP at the camera's native rate and serves up to 20 FPS of live video. YOLO26n with ByteTrack runs independently at 5 FPS by default, with YOLO11n as the fallback checkpoint. The dashboard draws the gate and most recent detection boxes on the live video. The gate filter checks where the bottom center of each tracked object lands and requires it to stay inside the calibrated polygon before creating an alert.
+Smart-Cam is a self-hosted camera monitor with local object detection, an annotated live view, and event alerts. It monitors a user-drawn zone on a single network camera. Optional cloud vision adds a description and severity to event snapshots.
 
-The dashboard shows annotated MJPEG and the latest 50 alerts. Each event attempts a high-resolution HTTP Digest snapshot. If the camera's snapshot CGI fails, Smart-Cam uses the RTSP frame that triggered the event. An optional vision API produces a descriptive or security alert from that one JPEG. With a blank API key, Smart-Cam keeps snapshots local and reports detections from the gate filter.
+## Features
 
-## macOS setup
+- MJPEG live view at up to 20 FPS, with a still-frame mode for older browsers.
+- Independent YOLO26n detection and ByteTrack tracking at 5 FPS by default, with YOLO11n as the fallback checkpoint.
+- Person, vehicle, pet, and optional package alerts filtered by the calibrated zone, dwell time, and cooldowns.
+- Local event snapshots and SQLite alert history. A cloud vision key is optional.
 
-Use Python 3.13 on Apple Silicon. From Terminal, run:
+## Camera compatibility
+
+The current camera adapter uses an IPv4 address and expects the RTSP path `/cam/realmonitor?channel=1&subtype=1` on port `554`. It optionally retrieves higher-resolution JPEGs from `/cgi-bin/snapshot.cgi?channel=1` using HTTP Digest authentication. If that endpoint is unavailable, alerts use the RTSP frame that triggered the event. Cameras with different endpoints need a camera adapter change in `src/config.py`.
+
+## Installation
+
+Install Python 3.13, then clone the repository:
 
 ```sh
-cd ~/Desktop/Smart-Cam
+git clone https://github.com/Manas2k3/Smart-Cam.git
+cd Smart-Cam
+```
+
+### macOS
+
+```sh
 python3.13 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
@@ -18,11 +33,9 @@ test -f .env || cp .env.example .env
 chmod 600 .env
 ```
 
-For a fresh checkout, open `.env` and set `CAMERA_IP` and `CAMERA_SAFETY_CODE` to the camera's LAN address and device safety code. The default username is `admin`. `.env`, calibrated gate coordinates, snapshots, and alert history are local files excluded from Git.
+### Windows
 
-## Windows 11 setup
-
-Install 64-bit Python 3.13 and a current NVIDIA driver for the GTX 1650. In PowerShell, run these commands from the copied project directory. They use the virtual environment's Python directly.
+Use 64-bit Python and run these commands in PowerShell from the project directory. For CUDA acceleration, install a compatible NVIDIA driver and run the PyTorch CUDA wheel command before installing the general requirements. The CUDA wheel command is optional for CPU-only use. [PyTorch installation guide](https://pytorch.org/get-started/locally/)
 
 ```powershell
 py -3.13 -m venv .venv
@@ -33,7 +46,19 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 .\.venv\Scripts\python.exe -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else '')"
 ```
 
-Update `.env` with the camera settings on Windows. Device selection is CUDA, then Apple MPS, then CPU. When moving a working installation, copy your calibrated `config/zones.json` and configure the local `.env`. The standard checkpoint downloads to the project on first use. For an offline installation, copy the downloaded `yolo26n.pt` into the project directory with the other files. [PyTorch installation guide](https://pytorch.org/get-started/locally/)
+Smart-Cam selects CUDA, Apple MPS, or CPU in that order. It downloads the standard detector checkpoint on first use. For an offline installation, place a copy of `yolo26n.pt` in the project directory.
+
+## Configure the camera
+
+Set these values in your local `.env`.
+
+| Setting | Value |
+| --- | --- |
+| `CAMERA_IP` | Camera's LAN IPv4 address |
+| `CAMERA_USERNAME` | Camera login username, defaults to `admin` |
+| `CAMERA_SAFETY_CODE` | Camera's streaming password or device access code |
+
+Git ignores `.env`, the saved zone, snapshots, and alert history. When moving an installation, copy the saved `config/zones.json` and configure `.env` on the new host.
 
 ## Calibrate the gate
 
@@ -78,7 +103,11 @@ Open `http://127.0.0.1:8000` on the host. For a phone or tablet, set `DASHBOARD_
 
 ## Troubleshooting
 
-- **Waiting for camera.** Check the LAN address, device safety code, and RTSP port 554. Smart-Cam retries over TCP with backoff.
+- **Waiting for camera.** Check the LAN address, streaming credentials, and RTSP port 554. Smart-Cam retries over TCP with backoff.
 - **Snapshot unavailable.** Some cameras leave the HTTP service reachable but do not respond to the snapshot CGI. The alert still includes the original RTSP frame. Look for `Camera snapshot unavailable` in the log.
 - **CUDA check returns `False`.** Confirm the driver is working and that the virtual environment contains the CUDA build of PyTorch. The CUDA wheel install comes before the general requirements install.
 - **Gate zone unavailable.** Run calibration on a computer with a desktop session and save the polygon with **S** before starting `src.main`.
+
+## Contributing
+
+Open an issue for a bug, feature idea, or camera compatibility report. For camera issues, include the host OS, Python version, and endpoint paths with credentials removed. For pull requests, describe the change and how you tested it. Use synthetic images or logs with camera details removed when sharing examples.
