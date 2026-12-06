@@ -6,12 +6,13 @@ Smart-Cam is a self-hosted camera monitor with local object detection, an annota
 
 - MJPEG live view at up to 20 FPS, with a still-frame mode for older browsers.
 - Independent YOLO26n detection and ByteTrack tracking at 5 FPS by default, with YOLO11n as the fallback checkpoint.
-- Person, vehicle, pet, and optional package alerts filtered by the calibrated zone, dwell time, and cooldowns.
+- Person, vehicle, pet, cow, and optional package alerts filtered by the calibrated zone, dwell time, and cooldowns.
+- Optional local recognition for enrolled people and dogs, plus a configurable cue profile for possible milk deliveries.
 - Local event snapshots and SQLite alert history. A cloud vision key is optional.
 
 ## Camera compatibility
 
-The current camera adapter uses an IPv4 address and expects the RTSP path `/cam/realmonitor?channel=1&subtype=1` on port `554`. It optionally retrieves higher-resolution JPEGs from `/cgi-bin/snapshot.cgi?channel=1` using HTTP Digest authentication. If that endpoint is unavailable, alerts use the RTSP frame that triggered the event. Cameras with different endpoints need a camera adapter change in `src/config.py`.
+The current camera adapter uses an IPv4 address and expects the RTSP path `/cam/realmonitor?channel=1&subtype=1` on port `554`. Set `CAMERA_STREAM_SUBTYPE=0` to try the camera's higher-resolution main stream for distant subjects. The adapter optionally retrieves higher-resolution JPEGs from `/cgi-bin/snapshot.cgi?channel=1` using HTTP Digest authentication. If that endpoint is unavailable, alerts use the RTSP frame that triggered the event. Cameras with different endpoints need a camera adapter change in `src/config.py`.
 
 ## Installation
 
@@ -87,6 +88,8 @@ python -m src.main
 Open `http://127.0.0.1:8000` on the host. For a phone or tablet, set `DASHBOARD_HOST=0.0.0.0`, restart, and open `http://<computer-lan-ip>:8000` on the same network. Use the computer's LAN address here. The dashboard uses plain HTTP for legacy clients and has no built-in authentication. Keep the port on a trusted LAN. On Windows, allow the port on the private firewall profile if the tablet cannot connect. Select **Use still frames** on browsers that cannot display MJPEG. The button switches to annotated JPEGs refreshed every 1.5 seconds. Alerts poll with `XMLHttpRequest` every 3 seconds.
 
 ## Detection and alerts
+
+For enrollment, model files, and offline clip validation, see the [local recognition guide](docs/recognition.md).
 
 - **Gate dwell and cooldowns.** The default dwell is 2 seconds. A 45-second global cooldown and a 45-second per-category cooldown limit normal alerts to one per track. A person continuously observed at the gate for at least 60 seconds between 22:00 and 06:00 in the host's local time can trigger one separate reassessment. Set `NIGHT_LOITER_SECONDS=0` to disable it.
 - **Package detection.** Backpack and suitcase are optional COCO proxies and appear as possible packages. To use dedicated YOLO detection weights, set `PACKAGE_MODEL_PATH` to a trusted local `.pt` file and set `PACKAGE_PROXIES=false`. The checkpoint can have a recognizable package, parcel, or box label, or a single class. Dedicated inference runs only while a person or frame-to-frame motion is detected inside the gate. [Ultralytics tracking](https://docs.ultralytics.com/modes/track/)

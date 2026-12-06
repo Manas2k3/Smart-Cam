@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 import logging
 import os
+from time import monotonic
 
 import cv2
 import numpy as np
@@ -22,6 +23,7 @@ COCO_CATEGORIES = {
     "person": "person",
     "car": "vehicle", "motorcycle": "vehicle", "bus": "vehicle", "truck": "vehicle", "bicycle": "vehicle",
     "dog": "pet", "cat": "pet",
+    "cow": "cow",
 }
 PACKAGE_NAMES = {"package", "parcel", "box", "cardboard box", "delivery package"}
 
@@ -40,6 +42,16 @@ class Detection:
     label: str
     bounds: tuple[int, int, int, int]
     track_id: tuple[str, int] | None
+    subject: str | None = None
+    delivery: bool = False
+
+    @property
+    def recognition_label(self):
+        return self.subject or ("Possible milk delivery" if self.delivery else None)
+
+    @property
+    def is_local_recognition(self):
+        return self.recognition_label is not None or self.category == "cow"
 
     @property
     def bottom_center(self):
@@ -59,7 +71,6 @@ class Detector:
         self.coco_categories = dict(COCO_CATEGORIES)
         if settings.package_proxies:
             self.coco_categories.update({"backpack": "package", "suitcase": "package"})
-        self.coco_classes = [index for index, name in self.model.names.items() if name in self.coco_categories]
         self.package_model = None
         self.package_classes = []
         if settings.package_model is not None:
@@ -75,6 +86,14 @@ class Detector:
         self._package_active = False
         self._package_session = 0
         LOG.info("YOLO device: %s", self.device)
+        self.recognition = None
+        if settings.recognition_dir is not None:
+            from .recognition import LocalRecognition
+
+            self.recognition = LocalRecognition(settings.recognition_dir)
+            if self.recognition.pets is not None:
+                del self.coco_categories["dog"]
+        self.coco_classes = [index for index, name in self.model.names.items() if name in self.coco_categories]
 
     @staticmethod
     def _reset(model):
@@ -89,9 +108,13 @@ class Detector:
         self._previous_gate_frame = None
         self._motion_mask = None
         self._package_active = False
+        if self.recognition is not None:
+            self.recognition.reset()
 
-    def detect(self, image, zone):
+    def detect(self, image, zone, timestamp=None):
         detections = self._track(image, self.model, self.coco_classes, "coco", self.coco_categories)
+        if self.recognition is not None:
+            detections = self.recognition.update(image, detections, zone, monotonic() if timestamp is None else timestamp)
         if self.package_model is None:
             return detections
 

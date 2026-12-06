@@ -98,7 +98,8 @@ def annotate(frame: Frame, zone: GateZone, boxes: tuple[OverlayBox, ...]):
         color = (72, 226, 148) if box.inside_gate else (176, 185, 199)
         left, top, right, bottom = item.bounds
         cv2.rectangle(display, (left, top), (right, bottom), color, 2)
-        label = item.label if item.track_id is None else f"{item.label} #{item.track_id[1]}"
+        name = f"{item.subject} (match)" if item.subject is not None else item.recognition_label or item.label
+        label = name if item.track_id is None else f"{name} #{item.track_id[1]}"
         (width, height), baseline = cv2.getTextSize(label, FONT, 0.43, 1)
         text_y = max(height + 2, top - 3)
         cv2.rectangle(display, (left, text_y - height - 2), (left + width + 4, text_y + baseline), (20, 20, 20), -1)

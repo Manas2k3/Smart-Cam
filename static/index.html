@@ -81,7 +81,7 @@
       var mode = document.getElementById('feed-mode');
       var list = document.getElementById('alert-list');
       var status = document.getElementById('alert-status');
-      var labels = {person: 'Person', package: 'Package', vehicle: 'Vehicle', pet: 'Pet', security_threat: 'Security threat'};
+      var labels = {person: 'Person', package: 'Package', vehicle: 'Vehicle', pet: 'Pet', cow: 'Cow', security_threat: 'Security threat'};
       var still = false;
       var stillTimer;
       var lastResponse;
@@ -121,13 +121,15 @@
       }
 
       function render(items) {
-        var i, item, row;
+        var i, item, row, title;
         var updates = document.createDocumentFragment();
         for (i = 0; i < items.length; i += 1) {
           item = items[i];
           row = document.createElement('li');
           row.className = 'event';
-          addText(row, 'span', 'type', labels[item.category] || 'Gate alert');
+          title = item.subject ? item.subject + ' match' : (labels[item.category] || 'Gate alert');
+          if (!item.subject && item.event === 'possible_milk_delivery') { title = 'Possible milk delivery'; }
+          addText(row, 'span', 'type', title);
           addText(row, 'span', 'severity ' + item.severity, item.severity + ' severity');
           addText(row, 'span', 'muted time', displayTime(item.timestamp) + (item.source === 'local' ? ' · Local detection' : ' · Vision analysis'));
           addText(row, 'p', '', item.summary);

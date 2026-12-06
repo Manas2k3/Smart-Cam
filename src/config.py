@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ZONES_PATH = ROOT / "config" / "zones.json"
 SNAPSHOTS_PATH = ROOT / "snapshots"
 STATIC_PATH = ROOT / "static"
+RECOGNITION_PATH = ROOT / ".runtime" / "recognition"
 
 
 def number(key, default, minimum, maximum, convert=float):
@@ -38,6 +39,7 @@ class CameraSettings:
     ip: str
     username: str
     safety_code: str = field(repr=False)
+    stream_subtype: int = 1
 
     @classmethod
     def load(cls):
@@ -50,13 +52,13 @@ class CameraSettings:
         code = os.getenv("CAMERA_SAFETY_CODE", "")
         if not username or not code:
             raise ValueError("Set CAMERA_USERNAME and CAMERA_SAFETY_CODE in .env.")
-        return cls(ip, username, code)
+        return cls(ip, username, code, number("CAMERA_STREAM_SUBTYPE", 1, 0, 1, int))
 
     @property
     def rtsp_url(self):
         username = quote(self.username, safe="")
         password = quote(self.safety_code, safe="")
-        return f"rtsp://{username}:{password}@{self.ip}:554/cam/realmonitor?channel=1&subtype=1"
+        return f"rtsp://{username}:{password}@{self.ip}:554/cam/realmonitor?channel=1&subtype={self.stream_subtype}"
 
     @property
     def snapshot_url(self):
@@ -82,6 +84,7 @@ class Settings:
     vlm_timeout: float
     host: str
     port: int
+    recognition_dir: Path | None = None
 
     @classmethod
     def load(cls):
@@ -116,6 +119,12 @@ class Settings:
         if night_loiter and night_loiter < dwell:
             raise ValueError("NIGHT_LOITER_SECONDS must be 0 or at least DWELL_SECONDS.")
 
+        recognition_value = os.getenv("RECOGNITION_DIR", "").strip()
+        recognition_dir = ROOT / Path(recognition_value).expanduser() if recognition_value else RECOGNITION_PATH
+        recognition_enabled = boolean("RECOGNITION_ENABLED", bool(recognition_value) or recognition_dir.is_dir())
+        if recognition_enabled and not recognition_dir.is_dir():
+            raise ValueError("RECOGNITION_DIR must point to an existing local recognition directory.")
+
         return cls(
             camera=camera,
             fps=number("DETECTION_FPS", 5, 3, 5),
@@ -134,6 +143,7 @@ class Settings:
             vlm_timeout=number("VLM_TIMEOUT_SECONDS", 25, 1, 120),
             host=os.getenv("DASHBOARD_HOST", "127.0.0.1"),
             port=number("DASHBOARD_PORT", 8000, 1, 65535, int),
+            recognition_dir=recognition_dir if recognition_enabled else None,
         )
 
 

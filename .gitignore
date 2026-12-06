@@ -10,5 +10,9 @@ snapshots/*
 !snapshots/.gitkeep
 *.pt
 *.onnx
+*.mp4
+*.mov
+*.mkv
+/Image References/
 config/zones.json
 config/.zones-*.tmp

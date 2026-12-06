@@ -36,7 +36,7 @@ def detect_frames(camera, detector, rules, fps, overlays, submit, stop):
                 connection = frame.connection
 
             rules.zone.resize(*frame.size)
-            detections = detector.detect(frame.image, rules.zone)
+            detections = detector.detect(frame.image, rules.zone, frame.monotime)
             overlays.publish(frame, detections, rules.zone)
             for event in rules.update(frame, detections):
                 submit(event)
@@ -69,11 +69,13 @@ def build_app(settings, detector, zone, snapshots=SNAPSHOTS_PATH):
     async def lifespan(_app):
         loop = asyncio.get_running_loop()
         queue = asyncio.Queue(maxsize=8)
+        local_queue = asyncio.Queue(maxsize=8)
         stop = Event()
 
         def enqueue(event):
+            destination = local_queue if event.detection.is_local_recognition else queue
             try:
-                queue.put_nowait(event)
+                destination.put_nowait(event)
             except asyncio.QueueFull:
                 LOG.warning("Alert queue is full. Dropping a %s event.", event.detection.category)
 
@@ -93,7 +95,8 @@ def build_app(settings, detector, zone, snapshots=SNAPSHOTS_PATH):
                     timeout=settings.vlm_timeout, max_retries=0,
                 ))
             analyzer = VLMAnalyzer(settings, camera, client, snapshots)
-            alert_task = asyncio.create_task(record_alerts(queue, analyzer, store))
+            alert_tasks = [asyncio.create_task(record_alerts(pending, analyzer, store))
+                           for pending in (queue, local_queue)]
             detector_worker = Thread(target=detect_frames, name="gate-detector", daemon=True, args=(
                 camera, detector, rules, settings.fps, overlays, submit, stop,
             ))
@@ -116,10 +119,11 @@ def build_app(settings, detector, zone, snapshots=SNAPSHOTS_PATH):
                     if worker.is_alive():
                         LOG.warning("Worker %s is still closing.", worker.name)
                 with suppress(TimeoutError):
-                    await asyncio.wait_for(queue.join(), timeout=8)
-                alert_task.cancel()
+                    await asyncio.wait_for(asyncio.gather(queue.join(), local_queue.join()), timeout=8)
+                for task in alert_tasks:
+                    task.cancel()
                 with suppress(asyncio.CancelledError):
-                    await alert_task
+                    await asyncio.gather(*alert_tasks)
 
     return create_app(feed, store, lifespan=lifespan)
 

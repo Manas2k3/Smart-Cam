@@ -23,7 +23,7 @@ class Assessment(BaseModel):
 
     threat: bool
     severity: Literal["low", "medium", "high"]
-    category: Literal["person", "package", "vehicle", "pet", "security_threat"]
+    category: Literal["person", "package", "vehicle", "pet", "cow", "security_threat"]
     summary: str = Field(min_length=1, max_length=350)
 
 
@@ -81,28 +81,36 @@ class VLMAnalyzer:
 
     async def process(self, event):
         filename = f"{uuid4().hex}.jpg"
-        jpeg = await asyncio.to_thread(self._save_snapshot, event.frame.image, filename)
+        subject = event.detection.subject
+        local_recognition = event.detection.is_local_recognition
+        jpeg = await asyncio.to_thread(self._save_snapshot, event.frame.image, filename, local_recognition)
         assessment = None
-        if self.client is not None and jpeg is not None:
+        if self.client is not None and jpeg is not None and not local_recognition:
             assessment = await self._analyze(event, jpeg)
 
         source = "vision" if assessment is not None else "local"
         if assessment is None:
             label = event.detection.label.capitalize()
             summary = f"{label} detected inside the gate for at least {event.dwell:.0f} seconds."
+            if subject is not None:
+                summary = f"Possible {subject} match inside the gate, confirmed across multiple frames."
+            elif event.detection.delivery:
+                summary = "Possible milk delivery at the gate. A bag and bottle were seen near the same person."
             assessment = Assessment(threat=False, severity="low", category=event.detection.category, summary=summary)
         return {
             **assessment.model_dump(),
             "timestamp": event.frame.timestamp.isoformat(),
             "snapshot_url": f"/snapshots/{filename}" if jpeg is not None else None,
             "source": source,
+            "subject": subject,
+            "event": "possible_milk_delivery" if event.detection.delivery else None,
         }
 
-    def _save_snapshot(self, frame, filename):
+    def _save_snapshot(self, frame, filename, local_recognition=False):
         final = self.snapshots / filename
         temporary = final.with_suffix(".tmp")
         try:
-            jpeg = encode_snapshot(self.camera.snapshot(frame))
+            jpeg = encode_snapshot(frame if local_recognition else self.camera.snapshot(frame))
             temporary.write_bytes(jpeg)
             temporary.replace(final)
             return jpeg

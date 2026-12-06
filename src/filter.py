@@ -45,6 +45,7 @@ class TrackState:
     entered: float | None = None
     alerted: bool = False
     night_alerted: bool = False
+    alerted_recognition: str | None = None
 
 
 class AlertFilter:
@@ -55,7 +56,7 @@ class AlertFilter:
         self.global_cooldown = global_cooldown
         self.night_loiter = night_loiter
         self._tracks: dict[tuple[str, int], TrackState] = {}
-        self._category_alerts: dict[str, float] = {}
+        self._category_alerts: dict[tuple[str, str | None], float] = {}
         self._last_alert = float("-inf")
         self._last_frame = None
 
@@ -92,7 +93,9 @@ class AlertFilter:
                 self.night_loiter and is_night and item.category == "person" and state.alerted
                 and not state.night_alerted and duration >= self.night_loiter
             )
-            if (not state.alerted and duration >= self.dwell) or night_followup:
+            recognition_label = item.recognition_label
+            newly_recognized = recognition_label is not None and recognition_label != state.alerted_recognition
+            if (duration >= self.dwell and (not state.alerted or newly_recognized)) or night_followup:
                 candidates.append(GateEvent(frame, item, duration, night_followup))
 
         # Keep alerts for longer than ByteTrack keeps a lost ID, then reclaim state.
@@ -103,17 +106,24 @@ class AlertFilter:
                 state.entered = None
 
         events = []
-        for event in sorted(candidates, key=lambda item: (item.night_followup, item.dwell), reverse=True):
-            category = event.detection.category
-            last_class = self._category_alerts.get(category, float("-inf"))
-            if now - self._last_alert < self.global_cooldown or now - last_class < self.cooldown:
+        for event in sorted(candidates, key=lambda item: (
+            item.night_followup, item.detection.recognition_label is not None, item.dwell,
+        ), reverse=True):
+            detection = event.detection
+            label = detection.recognition_label
+            key = (detection.category, label)
+            last_class = self._category_alerts.get(key, float("-inf"))
+            global_blocked = label is None and now - self._last_alert < self.global_cooldown
+            if global_blocked or now - last_class < self.cooldown:
                 continue
-            state = self._tracks[event.detection.track_id]
+            state = self._tracks[detection.track_id]
             if event.night_followup:
                 state.night_alerted = True
-            else:
-                state.alerted = True
-            self._category_alerts[category] = now
-            self._last_alert = now
+            state.alerted = True
+            if label is not None:
+                state.alerted_recognition = label
+            self._category_alerts[key] = now
+            if label is None:
+                self._last_alert = now
             events.append(event)
         return events
